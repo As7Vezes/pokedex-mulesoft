@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<mule xmlns:db="http://www.mulesoft.org/schema/mule/db" xmlns:tls="http://www.mulesoft.org/schema/mule/tls"
+	xmlns:ee="http://www.mulesoft.org/schema/mule/ee/core"
+	xmlns:http="http://www.mulesoft.org/schema/mule/http" xmlns="http://www.mulesoft.org/schema/mule/core" xmlns:doc="http://www.mulesoft.org/schema/mule/documentation" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.mulesoft.org/schema/mule/core http://www.mulesoft.org/schema/mule/core/current/mule.xsd
+http://www.mulesoft.org/schema/mule/http http://www.mulesoft.org/schema/mule/http/current/mule-http.xsd
+http://www.mulesoft.org/schema/mule/ee/core http://www.mulesoft.org/schema/mule/ee/core/current/mule-ee.xsd
+http://www.mulesoft.org/schema/mule/tls http://www.mulesoft.org/schema/mule/tls/current/mule-tls.xsd
+http://www.mulesoft.org/schema/mule/db http://www.mulesoft.org/schema/mule/db/current/mule-db.xsd">
+	<http:listener-config name="http-listener-config" doc:name="HTTP Listener config" doc:id="4ded343d-1d73-44b4-bca2-c43e79976d40">
+		<http:listener-connection host="localhost" port="8081" />
+	</http:listener-config>
+	<http:request-config name="pokemon-api-config" doc:name="HTTP Request configuration" doc:id="a2e3281e-55e8-4700-af86-207804fa3cf8" basePath="/api/v2/pokemon">
+		<http:request-connection protocol="HTTPS" host="pokeapi.co" port="443" />
+	</http:request-config>
+	<db:config name="Database_Config" doc:name="Database Config" doc:id="7b1cc595-e29e-467c-8d37-4515f1e1c309" >
+		<db:generic-connection url="jdbc:postgresql://localhost:5432/pokedex" driverClassName="org.postgresql.Driver" user="admin" password="admin123" />
+	</db:config>
+	<flow name="pokemon-get-list-flow" doc:id="ad5187a6-6609-4f24-8059-8a99f5e4e1de" >
+		<http:listener doc:name="Listener" doc:id="34c4ba34-dab1-43a0-b96f-b16fd266469d" config-ref="http-listener-config" path="/pokemon" />
+		<http:request method="GET" doc:name="Request" doc:id="dea4b07a-f39c-4a88-82ac-41da712cde6e" config-ref="pokemon-api-config" path="/"/>
+		<ee:transform doc:name="Transform Message" doc:id="5b848b65-130b-4cf5-ba3f-f66ccd0bfd97" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  total: payload.count,
+  pokemons: (payload.results default []) map (pokemon) -> {
+    name: pokemon.name,
+    url: pokemon.url
+  }
+}]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+	</flow>
+	<flow name="get-pokemon-by-id-flow" doc:id="33b0377d-94dc-4a85-8e3e-8aac5626d2a7" >
+		<http:listener doc:name="Listener" doc:id="fc8f7700-d17a-4159-8828-d44124e452cc" config-ref="http-listener-config" path="/pokemon/{id}"/>
+		<http:request method="GET" doc:name="Request" doc:id="7cc4fe05-d7d9-4949-bef6-f26d1e0c7119" config-ref="pokemon-api-config" path="/{id}">
+			<http:uri-params ><![CDATA[#[{
+	"id" : attributes.uriParams.id
+}]]]></http:uri-params>
+		</http:request>
+		<ee:transform doc:name="Transform Message" doc:id="7cf5aa98-e88c-4eba-b2cf-46a14baa5110" >
+			<ee:message >
+				<ee:set-payload ><![CDATA[%dw 2.0
+output application/json
+---
+{
+  id: payload.id,
+  name: payload.name,
+  height: payload.height,
+  weight: payload.weight,
+  types: payload.types map (t) -> t."type".name
+}
+]]></ee:set-payload>
+			</ee:message>
+		</ee:transform>
+		<db:insert doc:name="Insert" doc:id="b791bbaf-a1fb-4217-a4b6-7c939df7bd9c" config-ref="Database_Config">
+			<db:sql ><![CDATA[INSERT INTO pokemons (id, name, height, weight)
+VALUES (:id, :name, :height, :weight)]]></db:sql>
+			<db:input-parameters ><![CDATA[#[{
+  id: payload.id,
+  name: payload.name,
+  height: payload.height,
+  weight: payload.weight
+}]]]></db:input-parameters>
+		</db:insert>
+	</flow>
+</mule>
